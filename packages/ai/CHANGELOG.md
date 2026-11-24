@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Fixed `content_filtered` provider errors not using the configured retry budget and backoff.
+
 ## [1.6.0] - 2026-11-20
 
 ### Added

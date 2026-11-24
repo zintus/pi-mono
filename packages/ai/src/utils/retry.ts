@@ -69,6 +69,8 @@ const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
 	// Bedrock wraps Mantle target rejections in ValidationException (HTTP 400).
 	// Match this backend failure, not validation errors or arbitrary Mantle errors.
 	"\\bMantle streaming error(?: for requestId [^:\\r\\n]+)?:\\s*The task request was rejected by the target\\b",
+	// Retry this provider stop through the existing budget; do not match other filter or guardrail reasons.
+	"(?<![a-z0-9_])content_filtered(?![a-z0-9_])",
 
 	// Network, proxy, and fetch transport failures. This includes OpenAI Codex
 	// raw-fetch failures such as "upstream connect", "connection refused", and

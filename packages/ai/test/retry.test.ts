@@ -19,6 +19,7 @@ const azurePeakLoadError =
 	"The system is currently experiencing high demand and cannot process your request. Your request exceeds the maximum usage size allowed during peak load. For improved capacity reliability, consider switching to Provisioned Throughput.";
 const codexConnectionLimitError =
 	"Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
+const contentFilteredError = "Provider stopped with: content_filtered";
 
 describe("provider retry classification", () => {
 	// Regression for #12124: the Codex WebSocket lifetime limit is recoverable on a fresh connection.
@@ -28,6 +29,39 @@ describe("provider retry classification", () => {
 			expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
 		},
 	);
+
+	it.each([contentFilteredError, "content_filtered", '{"code":"content_filtered"}', "CONTENT_FILTERED"])(
+		"matches the content_filtered provider stop: %s",
+		(errorMessage) => {
+			expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(true);
+		},
+	);
+
+	it.each([
+		"Provider finish_reason: content_filter",
+		"Response incomplete: content_filter",
+		"Provider stopped with: guardrail_intervened",
+		"Provider stopped with: SAFETY",
+		"Provider stopped with: sensitive",
+		"Provider stopped with: not_content_filtered",
+		"Provider stopped with: content_filtered_extra",
+	])("does not broaden content_filtered retries to other reasons: %s", (errorMessage) => {
+		expect(isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage }))).toBe(false);
+	});
+
+	it("does not retry content_filtered on abort, successful responses, or exhausted quota", () => {
+		expect(
+			isRetryableAssistantError(
+				fauxAssistantMessage("", { stopReason: "aborted", errorMessage: contentFilteredError }),
+			),
+		).toBe(false);
+		expect(isRetryableAssistantError(fauxAssistantMessage(contentFilteredError))).toBe(false);
+		expect(
+			isRetryableAssistantError(
+				fauxAssistantMessage("", { stopReason: "error", errorMessage: `${contentFilteredError}: quota exceeded` }),
+			),
+		).toBe(false);
+	});
 
 	it("does not match a generic connection limit", () => {
 		expect(
@@ -343,16 +377,19 @@ describe("retryAssistantCall", () => {
 		expect(onRetryFinished).not.toHaveBeenCalled();
 	});
 
-	it("retries a transient error up to maxRetries then returns the final error", async () => {
-		const produce = vi.fn(async () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "terminated" }));
-		const onRetryScheduled = vi.fn();
-		const onRetryFinished = vi.fn();
-		const res = await retryAssistantCall(produce, enabled, undefined, { onRetryScheduled, onRetryFinished });
-		expect(res.stopReason).toBe("error");
-		expect(produce).toHaveBeenCalledTimes(4); // 1 initial + 3 retries
-		expect(onRetryScheduled).toHaveBeenCalledTimes(3);
-		expect(onRetryFinished).toHaveBeenCalledWith(false, 3, "terminated");
-	});
+	it.each(["terminated", contentFilteredError])(
+		"retries %s up to maxRetries then returns the final error",
+		async (errorMessage) => {
+			const produce = vi.fn(async () => fauxAssistantMessage("", { stopReason: "error", errorMessage }));
+			const onRetryScheduled = vi.fn();
+			const onRetryFinished = vi.fn();
+			const res = await retryAssistantCall(produce, enabled, undefined, { onRetryScheduled, onRetryFinished });
+			expect(res.stopReason).toBe("error");
+			expect(produce).toHaveBeenCalledTimes(4); // 1 initial + 3 retries
+			expect(onRetryScheduled).toHaveBeenCalledTimes(3);
+			expect(onRetryFinished).toHaveBeenCalledWith(false, 3, errorMessage);
+		},
+	);
 
 	it("returns length stops unchanged unless a retry classifier is supplied", async () => {
 		const response = fauxAssistantMessage("partial", { stopReason: "length" });
@@ -430,12 +467,12 @@ describe("retryAssistantCall", () => {
 		expect(onRetryScheduled.mock.calls.map((call) => call[2])).toEqual([10, 15, 15, 15]);
 	});
 
-	it("stops retrying once a call succeeds", async () => {
+	it.each(["terminated", contentFilteredError])("stops retrying %s once a call succeeds", async (errorMessage) => {
 		let n = 0;
 		const produce = vi.fn(async () => {
 			n++;
 			return n < 3
-				? fauxAssistantMessage("", { stopReason: "error", errorMessage: "terminated" })
+				? fauxAssistantMessage("", { stopReason: "error", errorMessage })
 				: fauxAssistantMessage("recovered");
 		});
 		const onRetryFinished = vi.fn();
@@ -460,8 +497,8 @@ describe("retryAssistantCall", () => {
 		expect(onRetryFinished).toHaveBeenCalledWith(false, 1);
 	});
 
-	it("does not retry when policy is disabled", async () => {
-		const produce = vi.fn(async () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "terminated" }));
+	it.each(["terminated", contentFilteredError])("does not retry %s when policy is disabled", async (errorMessage) => {
+		const produce = vi.fn(async () => fauxAssistantMessage("", { stopReason: "error", errorMessage }));
 		const onRetryScheduled = vi.fn();
 		const onRetryFinished = vi.fn();
 		const res = await retryAssistantCall(produce, disabled, undefined, { onRetryScheduled, onRetryFinished });
