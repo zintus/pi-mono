@@ -24,6 +24,7 @@ import {
 	type ToolResultContentBlock,
 	ToolResultStatus,
 } from "@aws-sdk/client-bedrock-runtime";
+import { type DefaultProviderInit, defaultProvider } from "@aws-sdk/credential-provider-node";
 import type { BuildMiddleware, DeserializeMiddleware, DocumentType, HttpResponse, MetadataBearer } from "@smithy/types";
 import { calculateCost } from "../models.ts";
 import type {
@@ -296,13 +297,21 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
 
 		try {
 			if (typeof process !== "undefined" && (process.versions?.node || process.versions?.bun)) {
+				const proxyUrl = resolveHttpProxyUrlForTarget(model.baseUrl, options.env);
 				httpHandlerLease = acquireBedrockHttpHandler(
 					JSON.stringify([config.endpoint, config.region, config.profile]),
-					resolveHttpProxyUrlForTarget(model.baseUrl, options.env),
+					proxyUrl,
 					getProviderEnvValue("AWS_BEDROCK_FORCE_HTTP1", options.env) === "1",
 					timeoutMs,
 				);
-				config.requestHandler = httpHandlerLease.handler;
+				const requestHandler = httpHandlerLease.handler;
+				config.requestHandler = requestHandler;
+				if (proxyUrl) {
+					// The SDK's SSO and SSO OIDC clients do not inherit the Bedrock request handler (#12353).
+					// This default chain is used only when explicit credentials are absent.
+					config.credentialDefaultProvider = (init: DefaultProviderInit) =>
+						defaultProvider({ ...init, clientConfig: { ...init.clientConfig, requestHandler } });
+				}
 			}
 			const supportsStrictMode = model.compat?.supportsStrictMode ?? false;
 			const client = new BedrockRuntimeClient(config);

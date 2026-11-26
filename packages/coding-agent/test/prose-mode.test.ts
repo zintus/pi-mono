@@ -303,7 +303,7 @@ function context(proseOnly = false) {
 		session: { retryAttempt: 0 },
 		sessionManager: { getCwd: () => "/tmp", getEntries: () => [] },
 		settingsManager: {
-			getShowCacheMissNotices: () => false,
+			getNotices: () => ({ cacheMisses: false, cacheWarming: false, compactionCosts: false, reasoningDrops: false }),
 			getShowImages: () => false,
 			getImageWidthCells: () => 60,
 			getShowTerminalProgress: () => false,
