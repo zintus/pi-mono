@@ -10,11 +10,14 @@ import {
 } from "@earendil-works/pi-tui";
 import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
 import { getMarkdownTheme, theme } from "../theme/theme.ts";
+import { DynamicBorder } from "./dynamic-border.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
 const OSC133_ZONE_END = "\x1b]133;B\x07";
 const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
+
+const proseDivider = new DynamicBorder((line) => theme.fg("borderMuted", line));
 
 /**
  * A Markdown block of the last update. The next update reuses it at the same position for the same kind of content, so
@@ -32,6 +35,7 @@ export class AssistantMessageComponent extends Container {
 	private contentContainer: Container;
 	private hideThinkingBlock: boolean;
 	private proseOnly = false;
+	private followsAssistantProse = false;
 	private markdownTheme: MarkdownTheme;
 	private hiddenThinkingLabel: string;
 	private outputPad: number;
@@ -90,10 +94,16 @@ export class AssistantMessageComponent extends Container {
 	}
 
 	/** Hide reasoning entirely without changing the normal view's collapse state. */
-	setProseOnly(proseOnly: boolean): void {
-		if (this.proseOnly === proseOnly) return;
+	setProseOnly(proseOnly: boolean, followsAssistantProse = false): void {
+		if (this.proseOnly === proseOnly && this.followsAssistantProse === followsAssistantProse) return;
+		this.followsAssistantProse = followsAssistantProse;
 		this.proseOnly = proseOnly;
 		if (this.lastMessage) this.updateContent(this.lastMessage);
+	}
+
+	/** Empty assistant steps preserve the previous visible block in prose-only mode. */
+	get endsWithAssistantProse(): boolean {
+		return this.proseOnly && (this.followsAssistantProse || this.contentContainer.children.length > 0);
 	}
 
 	setHiddenThinkingLabel(label: string): void {
@@ -144,13 +154,15 @@ export class AssistantMessageComponent extends Container {
 			return markdown;
 		};
 
-		// Spacers are added lazily, right before the next visible content block. This puts a blank
-		// line before the first visible block and after each visible thinking run that is followed
-		// by more visible content, while hidden thinking runs without a label contribute nothing.
+		const addSpacer = () => {
+			const startsProseMessage = this.followsAssistantProse && this.contentContainer.children.length === 0;
+			this.contentContainer.addChild(startsProseMessage ? proseDivider : new Spacer(1));
+		};
+		// Add spacing lazily so hidden runs contribute no rows.
 		let needsSpacer = true;
 		const addVisibleChild = (child: Component) => {
 			if (needsSpacer) {
-				this.contentContainer.addChild(new Spacer(1));
+				addSpacer();
 				needsSpacer = false;
 			}
 			this.contentContainer.addChild(child);
@@ -251,7 +263,7 @@ export class AssistantMessageComponent extends Container {
 		const hasToolCalls = message.content.some((c) => c.type === "toolCall");
 		this.hasToolCalls = hasToolCalls;
 		if (message.stopReason === "length") {
-			this.contentContainer.addChild(new Spacer(1));
+			addSpacer();
 			this.contentContainer.addChild(
 				new Text(theme.fg("error", "Response was truncated before completion."), this.outputPad, 0),
 			);
@@ -261,11 +273,11 @@ export class AssistantMessageComponent extends Container {
 					message.errorMessage && message.errorMessage !== "Request was aborted"
 						? message.errorMessage
 						: "Operation aborted";
-				this.contentContainer.addChild(new Spacer(1));
+				addSpacer();
 				this.contentContainer.addChild(new Text(theme.fg("error", abortMessage), this.outputPad, 0));
 			} else if (message.stopReason === "error") {
 				const errorMsg = message.errorMessage || "Unknown error";
-				this.contentContainer.addChild(new Spacer(1));
+				addSpacer();
 				this.contentContainer.addChild(new Text(theme.fg("error", `Error: ${errorMsg}`), this.outputPad, 0));
 			}
 		}

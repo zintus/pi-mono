@@ -106,6 +106,49 @@ describe("prose-only components", () => {
 		expect(message).toEqual(snapshot);
 	});
 
+	test.each([true, false])("distinguishes message and paragraph spacing (proseOnly=%s)", (proseOnly) => {
+		const ctx = context(proseOnly);
+		ctx.renderSessionItems([
+			assistant([{ type: "text", text: "First step." }]),
+			assistant([{ type: "text", text: "Next step.\n\nAnother paragraph." }]),
+		]);
+		const rows = text(ctx.chatContainer)
+			.split("\n")
+			.map((row) => row.trim());
+		expect(rows).toEqual([
+			"",
+			"First step.",
+			proseOnly ? "─".repeat(100) : "",
+			"Next step.",
+			"",
+			"Another paragraph.",
+		]);
+	});
+
+	test.each([5, 37])("fills all %i columns with the prose divider", (width) => {
+		const ctx = context(true);
+		ctx.renderSessionItems([assistant([{ type: "text", text: "A" }]), assistant([{ type: "text", text: "B" }])]);
+		expect(text(ctx.chatContainer, width).split("\n")[2]).toBe("─".repeat(width));
+	});
+
+	test("hidden steps preserve the prose divider and a user prompt resets it", () => {
+		const ctx = context(true);
+		const hidden = assistant([{ type: "thinking", thinking: "hidden" }, call], "toolUse");
+		ctx.renderSessionItems([
+			hidden,
+			assistant([{ type: "text", text: "First" }]),
+			hidden,
+			assistant([{ type: "text", text: "Second" }]),
+			{ role: "user", content: "Continue", timestamp: 0 },
+			hidden,
+			assistant([{ type: "text", text: "Third" }]),
+		]);
+		const rows = text(ctx.chatContainer)
+			.split("\n")
+			.map((row) => row.trim());
+		expect(rows).toEqual(["", "First", "─".repeat(100), "Second", "", "", "Continue", "", "", "Third"]);
+	});
+
 	test("thinking-only and tool-only messages occupy no space, including while streaming", () => {
 		const component = new AssistantMessageComponent();
 		component.setProseOnly(true);

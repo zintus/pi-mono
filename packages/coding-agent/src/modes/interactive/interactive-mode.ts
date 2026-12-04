@@ -238,6 +238,15 @@ interface WorkingStatusEditor extends EditorComponent {
 	setWorkingStatusIndicator(indicator: StatusIndicator | undefined): void;
 }
 
+function followsAssistantProse(chat: Container, index = chat.children.length): boolean {
+	for (let i = index - 1; i >= 0; i--) {
+		const previous = chat.children[i];
+		if (previous instanceof ToolExecutionComponent) continue;
+		return previous instanceof AssistantMessageComponent && previous.endsWithAssistantProse;
+	}
+	return false;
+}
+
 function isEmbeddedStatus(editor: EditorComponent): editor is WorkingStatusEditor {
 	return (
 		"embedWorkingStatus" in editor &&
@@ -3785,7 +3794,10 @@ export class InteractiveMode {
 						this.outputPad,
 						this.getMarkdownTransformers(),
 					);
-					this.streamingComponent.setProseOnly(this.proseOnly);
+					this.streamingComponent.setProseOnly(
+						this.proseOnly,
+						this.proseOnly && followsAssistantProse(this.chatContainer),
+					);
 					this.streamingMessage = event.message;
 					this.chatContainer.addChild(this.streamingComponent);
 					this.streamingComponent.updateContent(this.streamingMessage, true);
@@ -4147,6 +4159,7 @@ export class InteractiveMode {
 			const streamingIndex = this.chatContainer.children.indexOf(this.streamingComponent);
 			if (streamingIndex >= 0) {
 				this.chatContainer.children.splice(streamingIndex, 0, component);
+				this.streamingComponent.setProseOnly(this.proseOnly);
 				return;
 			}
 		}
@@ -4287,7 +4300,10 @@ export class InteractiveMode {
 					options?.messageId,
 					options?.timestamp,
 				);
-				assistantComponent.setProseOnly(this.proseOnly);
+				assistantComponent.setProseOnly(
+					this.proseOnly,
+					this.proseOnly && followsAssistantProse(this.chatContainer),
+				);
 				this.chatContainer.addChild(assistantComponent);
 				break;
 			}
@@ -4911,8 +4927,10 @@ export class InteractiveMode {
 	private toggleProseOnly(): void {
 		this.proseOnly = !this.proseOnly;
 		// Keep the live component instances: rebuilding from history loses in-flight tool output.
-		for (const child of this.chatContainer.children) {
-			if (child instanceof AssistantMessageComponent || child instanceof ToolExecutionComponent) {
+		for (const [index, child] of this.chatContainer.children.entries()) {
+			if (child instanceof AssistantMessageComponent) {
+				child.setProseOnly(this.proseOnly, this.proseOnly && followsAssistantProse(this.chatContainer, index));
+			} else if (child instanceof ToolExecutionComponent) {
 				child.setProseOnly(this.proseOnly);
 			}
 		}
