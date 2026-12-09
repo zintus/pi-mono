@@ -296,6 +296,10 @@ export const stream: StreamFunction<"bedrock-converse-stream", BedrockOptions> =
 		const requestController = new AbortController();
 
 		try {
+			// The AWS SDK sends through its own request handler and has no fetch hook.
+			if (options.fetch && options.fetch !== globalThis.fetch) {
+				throw new Error("Custom fetch is not supported by the Amazon Bedrock adapter");
+			}
 			if (typeof process !== "undefined" && (process.versions?.node || process.versions?.bun)) {
 				const proxyUrl = resolveHttpProxyUrlForTarget(model.baseUrl, options.env);
 				httpHandlerLease = acquireBedrockHttpHandler(
