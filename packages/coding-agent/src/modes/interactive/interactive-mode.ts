@@ -242,6 +242,7 @@ function followsAssistantProse(chat: Container, index = chat.children.length): b
 	for (let i = index - 1; i >= 0; i--) {
 		const previous = chat.children[i];
 		if (previous instanceof ToolExecutionComponent) continue;
+		if (previous instanceof CustomMessageComponent && previous.hiddenInProse) continue;
 		return previous instanceof AssistantMessageComponent && previous.endsWithAssistantProse;
 	}
 	return false;
@@ -4219,6 +4220,7 @@ export class InteractiveMode {
 						options?.timestamp,
 					);
 					component.setExpanded(this.toolOutputExpanded);
+					component.setProseOnly(this.proseOnly);
 					this.chatContainer.addChild(component);
 				}
 				break;
@@ -4943,7 +4945,7 @@ export class InteractiveMode {
 		for (const [index, child] of this.chatContainer.children.entries()) {
 			if (child instanceof AssistantMessageComponent) {
 				child.setProseOnly(this.proseOnly, this.proseOnly && followsAssistantProse(this.chatContainer, index));
-			} else if (child instanceof ToolExecutionComponent) {
+			} else if (child instanceof ToolExecutionComponent || child instanceof CustomMessageComponent) {
 				child.setProseOnly(this.proseOnly);
 			}
 		}

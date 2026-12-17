@@ -7,6 +7,9 @@ import { getMarkdownTheme, theme } from "../theme/theme.ts";
 import { keyHint, keyText } from "./keybinding-hints.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
 
+/** Extension notices that are tool plumbing (agentbox background-job completions): prose-only mode hides them like tool rows. */
+const PROSE_HIDDEN_CUSTOM_TYPES: ReadonlySet<string> = new Set(["enhanced-bash"]);
+
 /**
  * Component that renders a custom message entry from extensions.
  * Uses distinct styling to differentiate from user messages.
@@ -22,6 +25,7 @@ export class CustomMessageComponent extends Container {
 	private markdownTransformers: readonly MarkdownTransformer[];
 	private messageId?: string;
 	private timestamp?: string;
+	private proseHidden = false;
 
 	constructor(
 		message: CustomMessage<unknown>,
@@ -61,6 +65,20 @@ export class CustomMessageComponent extends Container {
 			this.outputPad = outputPad;
 			this.rebuild();
 		}
+	}
+
+	/** Hide tool-plumbing notices in prose-only mode; other custom messages stay visible. */
+	setProseOnly(proseOnly: boolean): void {
+		this.proseHidden = proseOnly && PROSE_HIDDEN_CUSTOM_TYPES.has(this.message.customType);
+	}
+
+	/** True while prose-only mode hides this message. */
+	get hiddenInProse(): boolean {
+		return this.proseHidden;
+	}
+
+	override render(width: number): readonly string[] {
+		return this.proseHidden ? [] : super.render(width);
 	}
 
 	override invalidate(): void {

@@ -343,7 +343,7 @@ function context(proseOnly = false) {
 		keybindings,
 		footer: { invalidate: vi.fn(), setProseOnly: vi.fn() },
 		programStatus: { handleEvent: vi.fn(), setBlocked: vi.fn() },
-		session: { retryAttempt: 0 },
+		session: { retryAttempt: 0, extensionRunner: { getMessageRenderer: () => undefined } },
 		sessionManager: { getCwd: () => "/tmp", getEntries: () => [] },
 		settingsManager: {
 			getNotices: () => ({ cacheMisses: false, cacheWarming: false, compactionCosts: false, reasoningDrops: false }),
@@ -631,6 +631,36 @@ describe("prose-only interactive wiring", () => {
 		ctx.toggleProseOnly();
 		expect(pending?.render(100)).toEqual([]);
 		expect(text(ctx.chatContainer).trim()).toBe("Prose-only mode: on");
+	});
+
+	test("hides enhanced-bash notices like tool rows and keeps other custom messages", () => {
+		const ctx = context(true);
+		const custom = (customType: string, content: string): AgentMessage => ({
+			role: "custom",
+			customType,
+			content,
+			display: true,
+			timestamp: 0,
+		});
+		ctx.renderSessionItems([
+			assistant([{ type: "text", text: "Started." }]),
+			custom("enhanced-bash", "Background job finished"),
+			assistant([{ type: "text", text: "Done." }]),
+			custom("review", "Review notice"),
+		]);
+		const rows = text(ctx.chatContainer)
+			.split("\n")
+			.map((row) => row.trim());
+		expect(rows.slice(0, 4)).toEqual(["", "Started.", "─".repeat(100), "Done."]);
+		expect(rows).toContain("[review]");
+		expect(rows).toContain("Review notice");
+		expect(text(ctx.chatContainer)).not.toContain("enhanced-bash");
+		ctx.toggleProseOnly();
+		expect(text(ctx.chatContainer)).toContain("[enhanced-bash]");
+		expect(text(ctx.chatContainer)).toContain("Background job finished");
+		ctx.toggleProseOnly();
+		expect(text(ctx.chatContainer)).not.toContain("Background job finished");
+		expect(text(ctx.chatContainer)).toContain("Review notice");
 	});
 
 	test("approval dialogs remain visible and answerable in prose mode", async () => {
